@@ -10,6 +10,7 @@ import {
   createClient,
   WORKFLOW_TAB_TYPE,
   openChannel,
+  offerLinkedPort,
   serve,
   hostBridgeId,
 } from '/spool/ui/bridge.js';
@@ -31,7 +32,7 @@ const bridgeId = hostBridgeId(sessionStorage, {
   embedded: new URLSearchParams(location.search).has(TEMPLATE_PARAMS.mode),
 });
 const channel = openChannel(bridgeId);
-let embeddedTemplates, templatePreparation, stopWorkflowToolbar, studioButton, studioTab;
+let embeddedTemplates, templatePreparation, stopWorkflowToolbar, studioButton, studioTab, linkedPort;
 const workflowDragType = WORKFLOW_TAB_TYPE;
 const workflowDrags = new Map();
 
@@ -167,7 +168,8 @@ function createWorkflowToolbar() {
     status.textContent = 'Applying...';
     refresh();
     try {
-      await client.call(LINK_APPLY, { link: record.link });
+      if (linkedPort?.owns(record.link)) await linkedPort.apply(record.link);
+      else await client.call(LINK_APPLY, { link: record.link });
       status.textContent = 'Applied';
     } catch (error) {
       status.textContent =
@@ -242,7 +244,13 @@ async function receiveHandoff() {
   } catch (error) {
     result = { error: error.message };
   }
-  await call('/complete', { ...result, bridgeId, workflowLinks: true });
+  if (result?.opened) linkedPort = offerLinkedPort(window, handoff.payload, graphActions);
+  try {
+    await call('/complete', { ...result, bridgeId, workflowLinks: true, linkToken: linkedPort?.token });
+  } catch (error) {
+    linkedPort?.close();
+    throw error;
+  }
 }
 
 app.registerExtension({
@@ -283,6 +291,7 @@ app.registerExtension({
         templatePreparation?.dispose();
         studioButton?.remove();
         stopWorkflowToolbar?.();
+        linkedPort?.close();
         document.removeEventListener('dragstart', onWorkflowDragStart, true);
         workflowDrags.clear();
         stopServing();

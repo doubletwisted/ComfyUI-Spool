@@ -3,7 +3,7 @@ import { BRIDGE_VERSION } from './protocol.js';
 // Every protocol between the Spool studio and a Comfy page, shared by both sides.
 // Literal values are frozen: an open tab and an updated tab must still agree.
 //
-// - The bridge: a BroadcastChannel per Comfy tab for capture, drops and opening graphs.
+// - The bridge: a BroadcastChannel per Comfy tab, or a private port for linked local tabs.
 // - Handoff: a new Comfy tab opened with HANDOFF_PARAM fetches its task over HTTP.
 // - Templates: an embedded Comfy document, opened with TEMPLATE_PARAMS, browses or
 //   prepares templates and answers the studio by postMessage (TEMPLATE_MESSAGES).
@@ -52,6 +52,122 @@ export function hostBridgeId(storage, { reload = false, embedded = false } = {})
   return id;
 }
 export const openChannel = id => new BroadcastChannel(CHANNEL_PREFIX + id);
+
+const PAIR = 'spool-link-port';
+function localOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    return (
+      url.origin === origin &&
+      ['http:', 'https:'].includes(url.protocol) &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Comfy offers a port only after opening a specific linked workflow. The token
+// travels in the one-shot handoff reply, never in the tab's address.
+export function offerLinkedPort(host, payload, actions) {
+  const { studioOrigin, link } = payload,
+    opener = host.opener;
+  if (
+    !opener ||
+    payload.action !== ACTIONS.open ||
+    !link?.editorId ||
+    !link.clipId ||
+    link.clipId !== payload.clipId ||
+    !link.projectId ||
+    link.projectId !== payload.projectId ||
+    studioOrigin === host.location.origin ||
+    !localOrigin(studioOrigin) ||
+    !localOrigin(host.location.origin)
+  )
+    return null;
+
+  const token = crypto.randomUUID(),
+    clips = new Set([link.clipId]);
+  const matches = candidate => candidate?.editorId === link.editorId && candidate.projectId === link.projectId;
+  const owns = candidate => matches(candidate) && clips.has(candidate.clipId);
+  function requireLink(candidate) {
+    if (!owns(candidate)) throw Error('Choose Edit in Comfy for this clip to reconnect its workflow.');
+  }
+  let client, stop;
+  function disconnect() {
+    host.removeEventListener('message', receive);
+    clearTimeout(expire);
+  }
+  function receive(event) {
+    if (
+      event.source !== opener ||
+      event.origin !== studioOrigin ||
+      event.data?.type !== PAIR ||
+      event.data.token !== token ||
+      event.ports?.length !== 1
+    )
+      return;
+    disconnect();
+    const port = event.ports[0];
+    client = createClient(port, { timeoutMs: 120000 });
+    stop = serve(port, {
+      [ACTIONS.ping]: actions[ACTIONS.ping],
+      async [ACTIONS.open](data) {
+        if (!matches(data.link) || !data.link.clipId) throw Error('Open a linked workflow from this project.');
+        const result = await actions[ACTIONS.open](data);
+        clips.add(data.link.clipId);
+        return result;
+      },
+      [ACTIONS.capture](data) {
+        requireLink(data.link);
+        return actions[ACTIONS.capture](data);
+      },
+      [LINK_APPLIED](data) {
+        requireLink(data.previous);
+        requireLink(data.next);
+        if (data.previous.clipId !== data.next.clipId) throw Error('The linked clip changed.');
+        return actions[LINK_APPLIED](data);
+      },
+    });
+    port.start();
+  }
+  const expire = setTimeout(disconnect, 600000);
+  host.addEventListener('message', receive);
+  return {
+    token,
+    owns,
+    apply(link) {
+      requireLink(link);
+      if (!client || opener.closed) throw Error('Choose Edit in Comfy to reconnect this clip.');
+      return client.call(LINK_APPLY, { link });
+    },
+    close() {
+      disconnect();
+      stop?.();
+      client?.close();
+    },
+  };
+}
+
+export async function connectLinkedPort(tab, origin, { linkToken, bridgeId }) {
+  if (!localOrigin(origin) || !linkToken || !bridgeId || tab.closed)
+    throw Error('Choose Edit in Comfy again to reconnect this workflow.');
+  const { port1, port2 } = new MessageChannel(),
+    client = createClient(port1);
+  try {
+    port1.start();
+    tab.postMessage({ type: PAIR, token: linkToken }, origin, [port2]);
+    const live = await client.call(ACTIONS.ping, {}, { timeoutMs: 5000 });
+    if (!live?.connected || !live.workflowLinks || live.bridgeId !== bridgeId)
+      throw Error('The Comfy tab changed. Choose Edit in Comfy again.');
+    return { channel: port1, client, origin };
+  } catch (error) {
+    client.close();
+    port2.close();
+    throw error;
+  }
+}
+
 export function createClient(channel, { timeoutMs = 10000 } = {}) {
   const pending = new Map();
   let closed = false;
