@@ -170,8 +170,9 @@ The first video imported into an empty project sets the frame rate.
 
 Spool plays every decoded source frame once at the project frame rate. Five
 seconds of 25 fps footage (125 frames) plays in 4.17 seconds on a 30 fps timeline.
-Linked audio follows the speed change with its pitch preserved. Original files
-are never changed.
+Linked audio follows the speed change with its pitch preserved. If the soundtrack
+ends first, previews play the remaining frames in silence. If it runs longer,
+the preview ends with the video. Original files are never changed.
 
 Joined extension copies also retime their own audio and apply the measured
 frame alignment. Newly imported media reports its displayed orientation, including
