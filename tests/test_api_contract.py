@@ -3,6 +3,7 @@
 import ast
 import copy
 import json
+import subprocess
 import tomllib
 import unittest
 from pathlib import Path
@@ -22,6 +23,36 @@ SCHEMA = json.loads((ROOT / "spool/command-schema.json").read_text())
 
 class HttpContractTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = test_security.RouteGuardTests.asyncSetUp
+
+    async def test_mp4_export_timeouts_are_actionable_and_keep_paths_private(self):
+        project_id = self.project["id"]
+        source = self.store.root / "private-source.png"
+        source.write_bytes(b"fixture")
+        plan = {"audio": False, "clips": [{"file": source.name, "in": 0, "out": 24}]}
+        for stage in range(3):  # clip, concat, final mux
+            with self.subTest(stage=stage):
+                targets = []
+
+                def render(command, **options):
+                    target = Path(command[-1])
+                    target.write_bytes(b"partial")
+                    targets.append(target)
+                    if len(targets) == stage + 1:
+                        raise subprocess.TimeoutExpired(command, options["timeout"], stderr=b"private diagnostics")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with (
+                    patch("spool.export.find_tool", return_value="private-ffmpeg"),
+                    patch("spool.export.subprocess.run", side_effect=render),
+                ):
+                    response = await self.client.post("/spool/api/export?projectId=" + project_id, json=plan)
+                value = await response.json()
+                self.assertEqual((response.status, value["code"]), (503, "unavailable"))
+                self.assertIn("180 seconds", value["error"])
+                self.assertIn("shorter", value["error"])
+                self.assertNotIn("private", value["error"])
+                self.assertEqual(len(targets), stage + 1)
+                self.assertFalse(any(path.exists() for path in targets))
 
     async def test_expected_errors_and_unexpected_exceptions(self):
         for error, status, code in (
