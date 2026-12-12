@@ -176,6 +176,8 @@ are never changed.
 Joined extension copies also retime their own audio and apply the measured
 frame alignment. Newly imported media reports its displayed orientation, including
 rotated videos and EXIF-oriented images; saved records are not re-described.
+If low-rate footage imported in an earlier version repeats the first frame,
+reimport the original to rebuild its shot ranges.
 
 ## Export
 
