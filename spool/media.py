@@ -22,7 +22,7 @@ from .workflow_inputs import sources
 from .ownership import file_lock, atomic_replace
 from .timing import rate, frames_filter, tempo_filter
 
-PLAYBACK_VERSION = "playback-2"
+PLAYBACK_VERSION = "playback-3"
 
 # Windows CreateProcess counts the quoted command in UTF-16 code units,
 # including its terminating NUL. Leave room below its 32767-unit limit.
@@ -586,7 +586,7 @@ class Media:
             # Named from the source and the review settings, so re-describing the same
             # file reuses its proxy instead of leaving another copy behind.
             signature = json.dumps(
-                [str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns, 960, 540, fps, "interpret-frames-1"]
+                [str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns, 960, 540, fps, "interpret-frames-2"]
             )
             proxy = previews / (path.stem + "-" + hashlib.sha256(signature.encode()).hexdigest()[:24] + ".mp4")
             if not proxy.exists():
@@ -1133,7 +1133,7 @@ class Media:
             "audio": bool(audio),
             "startFrame": first,
             "frames": end - start,
-            "policy": "source-frames-interpret-v1",
+            "policy": "source-frames-interpret-v2" if slot == "video" else "source-frames-interpret-v1",
         }
         key = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
         output = contained(self.host_roots["input"], "spool-baked/" + key + (".mp4" if slot == "video" else ".png"))

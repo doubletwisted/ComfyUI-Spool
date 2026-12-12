@@ -715,6 +715,74 @@ class MediaTests(unittest.TestCase):
         audio_input = self.media.bake_audio([{"media": metadata, "in": 5, "out": 20, "start": 0}], 30, 15)
         self.assertEqual(len(self.samples(self.root / audio_input["file"])), 24000)
 
+    def test_slow_source_preserves_each_frame_through_review_playback_bake_and_export(self):
+        source = self.root / "indexed-12fps.mkv"
+        subprocess.run(
+            [
+                FFMPEG,
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=64x36:r=12:d=1,geq=lum=32+N*14:cb=128:cr=128",
+                "-c:v",
+                "ffv1",
+                str(source),
+            ],
+            check=True,
+            timeout=15,
+        )
+        fps = 30000 / 1001
+        record = self.media.describe(source, fps=fps)
+        preview = self.media.preview(record, 128, 72, fps)
+        baked = self.media.bake_shot(record, 2, 10, fps, "video")
+        export = self.media.export(
+            {
+                "fps": fps,
+                "width": 64,
+                "height": 36,
+                "audio": False,
+                "clips": [{"file": record["file"], "in": 2, "out": 10}],
+            },
+            [record],
+        )
+        for path, count in (
+            (self.media.resolve(record["file"]), 12),
+            (self.media.resolve(preview["file"]), 12),
+            (self.root / baked["file"], 8),
+            (self.media.resolve(export["url"].removeprefix("/spool/media/")), 8),
+        ):
+            with self.subTest(path=path):
+                video = _probe(path)["streams"][0]
+                self.assertEqual((int(video["nb_frames"]), video["avg_frame_rate"]), (count, "30000/1001"))
+                # Export caps the number of frames. A repeated first frame can
+                # still give the expected count while dropping the last one.
+                values = subprocess.run(
+                    [
+                        FFMPEG,
+                        "-v",
+                        "error",
+                        "-i",
+                        str(path),
+                        "-vf",
+                        "scale=2:2",
+                        "-fps_mode",
+                        "passthrough",
+                        "-pix_fmt",
+                        "gray",
+                        "-f",
+                        "rawvideo",
+                        "-",
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=15,
+                ).stdout[::4]
+                self.assertEqual(len(values), count)
+                self.assertTrue(all(b > a + 8 for a, b in zip(values, values[1:])), list(values))
+
     def test_variable_timestamps_do_not_drop_or_repeat_source_frames(self):
         source = self.root / "variable-pts.mkv"
         subprocess.run(
