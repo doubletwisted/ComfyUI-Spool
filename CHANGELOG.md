@@ -13,6 +13,8 @@ All notable changes to Spool are recorded here. Versions follow
 
 ### Fixes
 
+- An MP4 export timeout tells you which time limit was reached and suggests
+  exporting a shorter range. The API returns `503 unavailable`.
 - A queue request refused after its inputs were frozen (the project changed, the
   job budget filled, or a retry of the same operation was accepted first) removes
   its frozen input copies, as does one whose freezing fails partway. Copies used by

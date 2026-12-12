@@ -187,6 +187,9 @@ rotated videos and EXIF-oriented images; saved records are not re-described.
   the playhead. **Range** opens the export settings without rendering.
 - The Export dialog takes seconds or `HH:MM:SS:FF` and shows the exact duration.
   **Entire timeline** includes everything, **Selected clips** fits the selection.
+- Each FFmpeg step has a 180-second limit. If a step times out, try a shorter
+  range with **I** and **O**. The limit applies to processing time, so the
+  sequence itself can be longer than three minutes.
 
 Gaps export as black. Track mute and solo and clip gain and fades apply; the
 viewer's mute does not.
