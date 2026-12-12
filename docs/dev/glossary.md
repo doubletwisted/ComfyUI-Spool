@@ -120,7 +120,8 @@ module contracts are in [architecture.md](architecture.md).
 ## Integration
 
 - **Bridge**: the per-Comfy-tab BroadcastChannel (`spool-comfy-<id>`) the studio uses
-  to ask the Comfy page for graph capture, workflow-tab drops and opening graphs.
+  for graph capture, workflow-tab drops and opening graphs. Linked workflows
+  across two local origins use a private MessagePort after a graph handoff.
   Its wire contract, and those of the graph handoff and the embedded template
   documents, are owned by `ui/bridge.js`.
 - **Exact integer**: `{"__spool_int__": "<decimal>"}`, the wire form of integers

@@ -278,6 +278,14 @@ bridge. `workflow-link.js` owns linked graph tabs and **Apply to clip**;
 serializes them; `template-prepare.js` and `template-browser.js` prepare and show
 Comfy templates without touching the user's graph.
 
+When standalone Spool opens a linked workflow on another loopback origin, the
+handoff records the studio's checked request origin. The new Comfy tab returns a
+single-use token in the handoff reply. It accepts a MessagePort from its opener
+only with that origin and token. The studio checks the Comfy tab's bridge ID and
+protocol version before using the port. It carries linked opens, captures and
+Apply in both directions for this project and editor. Unlinked capture and drops
+never use it. A reload needs a new handoff.
+
 ## Contracts shared across languages
 
 | Contract | Python | JavaScript | Pinned by |

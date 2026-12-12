@@ -27,6 +27,7 @@ export function createComfyConnection({
   writeComfyConnection,
   updateClipInputs,
 }) {
+  let linkedOrigin = null;
   function listenForWorkflowApply() {
     getStopWorkflowApply()?.();
     if (!getBridge()) return;
@@ -51,13 +52,14 @@ export function createComfyConnection({
     channel.addEventListener('message', receive);
     writeStopWorkflowApply(() => channel.removeEventListener('message', receive));
   }
-  function reconnectBridge(id) {
-    if (id === getBridgeId()) return;
+  function reconnectBridge(id, peer = null) {
+    if (!linkedOrigin && !peer && id === getBridgeId()) return;
     getBridgeClient()?.close();
+    linkedOrigin = peer?.origin || null;
     writeBridgeId(id);
-    writeBridgeReady(null);
-    writeBridge(id ? B.openChannel(id) : null);
-    writeBridgeClient(getBridge() ? B.createClient(getBridge()) : null);
+    writeBridgeReady(peer ? true : null);
+    writeBridge(peer?.channel || (id ? B.openChannel(id) : null));
+    writeBridgeClient(peer?.client || (getBridge() ? B.createClient(getBridge()) : null));
     listenForWorkflowApply();
     const address = new URL(location.href);
     if (id) address.searchParams.set('bridge', id);
@@ -80,7 +82,9 @@ export function createComfyConnection({
         })),
       };
     }
-    if (getBridgeClient() && action !== 'prepare') {
+    if (linkedOrigin && new URL(productCapabilities.configuration?.comfyUrl || location.href).origin !== linkedOrigin)
+      reconnectBridge(null);
+    if (getBridgeClient() && action !== 'prepare' && (!linkedOrigin || values.link)) {
       let live;
       try {
         live = await getBridgeClient().call(B.ACTIONS.ping, {}, { timeoutMs: 900 });
@@ -101,7 +105,7 @@ export function createComfyConnection({
         productCapabilities.configuration?.comfyUrl &&
         new URL(productCapabilities.configuration.comfyUrl).origin !== location.origin
       )
-        throw Error('Open Spool from the paired Comfy host to apply linked workflow changes.');
+        throw Error('Choose Edit in Comfy again to reconnect this clip, or open Spool from the paired Comfy host.');
       throw Error('Choose Edit in Comfy for this clip to reconnect its workflow, then apply changes.');
     }
     if (!['capture', 'open', 'prepare'].includes(action))
@@ -127,7 +131,15 @@ export function createComfyConnection({
       const current = await request('handoffs/' + handoff.id);
       if (current.state === 'complete') {
         if (current.result.error) throw Error(current.result.error);
-        if (current.result.bridgeId) reconnectBridge(current.result.bridgeId);
+        const origin = new URL(address).origin;
+        if (origin === location.origin && current.result.bridgeId) reconnectBridge(current.result.bridgeId);
+        else if (origin !== location.origin && action === B.ACTIONS.open && values.link) {
+          if (!current.result.linkToken)
+            throw Error(
+              'This Comfy tab could not connect. Update both pages or open Spool from the paired Comfy host.',
+            );
+          reconnectBridge(null, await B.connectLinkedPort(tab, origin, current.result));
+        }
         return current.result;
       }
       if (tab.closed)

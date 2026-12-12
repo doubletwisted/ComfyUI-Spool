@@ -123,6 +123,9 @@ to clip**.
   Removing or disconnecting a loader removes its field.
 - Switching ComfyUI workflow tabs during Apply cancels it, so a different graph
   can never be applied to the clip.
+- Standalone Spool and ComfyUI can run on different local ports. Start with
+  **Edit in Comfy** and keep both tabs open. After reloading either tab, choose
+  **Edit in Comfy** again to reconnect.
 
 Apply can be undone. Takes that already exist keep the workflow they were made
 with.
@@ -266,5 +269,6 @@ render, and agents act on them only when asked.
   available.
 - **Interrupted renders.** A render lost mid-run cannot resume. Spool marks it
   uncertain and never re-renders on its own.
-- **Linked editing** between Spool and ComfyUI needs both on the same address
-  (same browser origin).
+- **Linked editing** across different addresses requires two loopback origins
+  (`localhost`, `127.0.0.1` or `[::1]`) and a browser that keeps the opener
+  connected. To drag a workflow tab, open Spool directly from ComfyUI.

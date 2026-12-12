@@ -776,6 +776,11 @@ def register(server, store, media, executor=None):
     async def handoff(request):
         store, media = await asyncio.to_thread(services, request)
         data = unwire(await request.json())
+        # Only the local browser that initiated a linked open may pair its tab.
+        # Never take an opener origin from project data or an address parameter.
+        data.pop("studioOrigin", None)
+        if data.get("action") == "open" and data.get("link") and is_local(request) and request.headers.get("Origin"):
+            data["studioOrigin"] = request.headers["Origin"]
         if data.get("action") in ("open", "prepare"):
             prepared = await prepare_inputs(
                 {"workflow": data.get("workflow"), "prompt": data.get("prompt")}, request, True

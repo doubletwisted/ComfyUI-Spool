@@ -5,6 +5,11 @@ All notable changes to Spool are recorded here. Versions follow
 
 ## Unreleased
 
+### Added
+
+- **Edit in Comfy** and **Apply to clip** work across different local ports.
+  Reloading either tab requires a new **Edit in Comfy**.
+
 ### Tests
 
 - Native browser checks cover permanent take deletion with pending and failed
