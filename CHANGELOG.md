@@ -5,6 +5,12 @@ All notable changes to Spool are recorded here. Versions follow
 
 ## Unreleased
 
+### Added
+
+- **Edit in Comfy** and **Apply to clip** work when Spool and ComfyUI run on
+  different local ports. After reloading either page, **Edit in Comfy** returns
+  to the same ComfyUI tab with its unsaved changes.
+
 ### Tests
 
 - Native browser checks cover permanent take deletion with pending and failed

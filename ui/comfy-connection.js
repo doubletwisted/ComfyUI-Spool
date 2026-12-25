@@ -1,5 +1,15 @@
 import * as B from './bridge.js';
 
+const LINKED_TAB = 'spool-linked-comfy-tab';
+const LOOPBACK_NAMES = ['localhost', '127.0.0.1'];
+const isBlank = tab => {
+  try {
+    return tab.location.href === 'about:blank';
+  } catch {
+    return false; // Another origin: a Comfy tab that is already open.
+  }
+};
+
 // Live getters and narrow actions keep this owner independent of editor initialization.
 export function createComfyConnection({
   getTopbar,
@@ -27,6 +37,27 @@ export function createComfyConnection({
   writeComfyConnection,
   updateClipInputs,
 }) {
+  let linkedOrigin = null;
+  // ComfyUI refuses a tab opened from another site, and localhost and 127.0.0.1
+  // are different sites, so Comfy opens under the host name this page uses.
+  function comfyOrigin() {
+    const url = new URL(productCapabilities.configuration?.comfyUrl || location.href);
+    if ([url, location].every(({ hostname }) => LOOPBACK_NAMES.includes(hostname))) url.hostname = location.hostname;
+    return url.origin;
+  }
+  // Call this in the click, while the browser allows a new tab. The saved name finds the
+  // tab linked across ports, also after this page reloads, and the empty address keeps its graph.
+  function openComfyTab() {
+    const saved = JSON.parse(sessionStorage.getItem(LINKED_TAB) || 'null'),
+      linked = saved?.origin === comfyOrigin();
+    if (!linked && getBridgeReady() === true) return null;
+    const tab = window.open('', linked ? saved.name : '_blank');
+    if (tab && isBlank(tab)) {
+      tab.document.title = 'Opening Comfy workflow';
+      tab.document.body.textContent = 'Spool is connecting to Comfy...';
+    }
+    return tab;
+  }
   function listenForWorkflowApply() {
     getStopWorkflowApply()?.();
     if (!getBridge()) return;
@@ -51,13 +82,14 @@ export function createComfyConnection({
     channel.addEventListener('message', receive);
     writeStopWorkflowApply(() => channel.removeEventListener('message', receive));
   }
-  function reconnectBridge(id) {
-    if (id === getBridgeId()) return;
+  function reconnectBridge(id, peer = null) {
+    if (!linkedOrigin && !peer && id === getBridgeId()) return;
     getBridgeClient()?.close();
+    linkedOrigin = peer?.origin || null;
     writeBridgeId(id);
-    writeBridgeReady(null);
-    writeBridge(id ? B.openChannel(id) : null);
-    writeBridgeClient(getBridge() ? B.createClient(getBridge()) : null);
+    writeBridgeReady(peer ? true : null);
+    writeBridge(peer?.channel || (id ? B.openChannel(id) : null));
+    writeBridgeClient(peer?.client || (getBridge() ? B.createClient(getBridge()) : null));
     listenForWorkflowApply();
     const address = new URL(location.href);
     if (id) address.searchParams.set('bridge', id);
@@ -80,7 +112,8 @@ export function createComfyConnection({
         })),
       };
     }
-    if (getBridgeClient() && action !== 'prepare') {
+    if (linkedOrigin && comfyOrigin() !== linkedOrigin) reconnectBridge(null);
+    if (getBridgeClient() && action !== 'prepare' && (!linkedOrigin || values.link)) {
       let live;
       try {
         live = await getBridgeClient().call(B.ACTIONS.ping, {}, { timeoutMs: 900 });
@@ -89,7 +122,7 @@ export function createComfyConnection({
       }
       if (live?.connected && (!values.link || live.workflowLinks)) {
         writeBridgeReady(true);
-        preparedTab?.close();
+        if (preparedTab && isBlank(preparedTab)) preparedTab.close();
         return getBridgeClient().call(action, values, { timeoutMs: 120000 });
       }
       reconnectBridge(null);
@@ -97,17 +130,13 @@ export function createComfyConnection({
     if (action === B.ACTIONS.workflowDrop)
       throw Error('That Comfy tab is no longer connected. Drag the workflow again from its current tab.');
     if (action === B.ACTIONS.capture && values.link) {
-      if (
-        productCapabilities.configuration?.comfyUrl &&
-        new URL(productCapabilities.configuration.comfyUrl).origin !== location.origin
-      )
-        throw Error('Open Spool from the paired Comfy host to apply linked workflow changes.');
+      if (comfyOrigin() !== location.origin)
+        throw Error('Choose Edit in Comfy again to reconnect this clip, or open Spool from the paired Comfy host.');
       throw Error('Choose Edit in Comfy for this clip to reconnect its workflow, then apply changes.');
     }
     if (!['capture', 'open', 'prepare'].includes(action))
       throw Error('This action requires a connected Comfy graph tab.');
     await ensureComfy();
-    const config = productCapabilities.configuration;
     await flushNative();
     const c = values.link ? getState().clips.find(c => c.id === values.link.clipId) : selected();
     if (!c && action === 'open') throw Error('Select a saved shot first.');
@@ -117,17 +146,41 @@ export function createComfyConnection({
       revision: getProjectEdit().revision,
       ...values,
     });
-    const address = config.comfyUrl + '/?' + B.HANDOFF_PARAM + '=' + encodeURIComponent(handoff.id);
-    const tab = preparedTab || window.open(address, '_blank');
-    if (preparedTab) preparedTab.location.href = address;
-    if (!tab) throw Error('Allow this site to open the Comfy graph tab, then retry.');
+    const origin = comfyOrigin(),
+      linking = origin !== location.origin && action === B.ACTIONS.open && !!values.link;
+    let tab = preparedTab,
+      name = null;
+    if (linking && tab && !isBlank(tab)) {
+      // The tab may hold unsaved changes, so only the user can give it up.
+      if (!(await B.resumeLinkedTab(tab, origin, handoff.id)))
+        throw Error(
+          'The linked Comfy tab did not reply. Try again when it has loaded, or close that tab to open a new one.',
+        );
+    } else {
+      const address = origin + '/?' + B.HANDOFF_PARAM + '=' + encodeURIComponent(handoff.id);
+      name = 'spool-comfy-' + crypto.randomUUID();
+      tab ||= window.open(address, name);
+      if (!tab) throw Error('Allow this site to open the Comfy graph tab, then retry.');
+      if (preparedTab) {
+        tab.name = name;
+        tab.location.href = address;
+      }
+    }
     const end = Date.now() + 600000;
     while (Date.now() < end) {
       await new Promise(r => setTimeout(r, 750));
       const current = await request('handoffs/' + handoff.id);
       if (current.state === 'complete') {
         if (current.result.error) throw Error(current.result.error);
-        if (current.result.bridgeId) reconnectBridge(current.result.bridgeId);
+        if (origin === location.origin && current.result.bridgeId) reconnectBridge(current.result.bridgeId);
+        else if (linking) {
+          if (!current.result.linkToken)
+            throw Error(
+              'This Comfy tab could not connect. Update both pages or open Spool from the paired Comfy host.',
+            );
+          if (name) sessionStorage.setItem(LINKED_TAB, JSON.stringify({ origin, name }));
+          reconnectBridge(null, await B.connectLinkedPort(tab, origin, current.result));
+        }
         return current.result;
       }
       if (tab.closed)
@@ -166,5 +219,5 @@ export function createComfyConnection({
     Object.assign(productCapabilities, await request('capabilities'));
     writeProductDefinitions(productCapabilities.definitions || {});
   }
-  return { listenForWorkflowApply, host, withBridge, connectComfy, ensureComfy, renderConnection };
+  return { listenForWorkflowApply, host, openComfyTab, withBridge, connectComfy, ensureComfy, renderConnection };
 }

@@ -92,6 +92,23 @@ await assert.rejects(links.capture(data), /Finish opening/);
 globalThis.finish();
 await Promise.all([opening, same]);
 check('Concurrent repeated open shares one operation and blocks unrelated graph actions', loads === 5);
+const firstEditor = { ...link, clipId: 'pending', editorId: 'first' };
+const secondEditor = { ...firstEditor, editorId: 'second' };
+await links.open({ link: firstEditor });
+await links.open({ link: secondEditor });
+await assert.rejects(links.capture({ link: firstEditor }), /changed in Spool/);
+check(
+  'An earlier editor cannot acknowledge over the current link',
+  !links.applied({ previous: firstEditor, next: firstEditor }).linked && links.current().link === secondEditor,
+);
+await links.open({ link: secondEditor, studioOrigin: 'http://localhost:8288' });
+check(
+  'A link remembers its studio on another port, also after the tab reloads',
+  links.current().studioOrigin === 'http://localhost:8288' &&
+    createWorkflowLinks(app, load, capture, storage).current().studioOrigin === 'http://localhost:8288',
+);
+await links.open({ link: secondEditor });
+check('A same-origin studio takes the link back', links.current().studioOrigin === undefined);
 check(
   'An acknowledgment for an obsolete setup cannot replace a new link',
   !links.applied({ previous: link, next }).linked,

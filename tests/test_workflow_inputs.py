@@ -332,6 +332,28 @@ class WorkflowInputRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["prompt"]["114"]["inputs"]["image"], "")
         self.assertEqual(self.store.get(self.project["id"]), self.project)
 
+    async def test_linked_handoff_origin_comes_only_from_the_local_browser(self):
+        path = "/spool/api/projects/" + self.project["id"] + "/handoffs"
+        origin = str(self.client.make_url("")).rstrip("/")
+        body = {
+            "action": "open",
+            "clipId": "shot",
+            "revision": 0,
+            "workflow": capture("", "")["workflow"],
+            "link": {"editorId": "editor", "clipId": "shot", "projectId": self.project["id"]},
+            "studioOrigin": "http://localhost:9999",
+        }
+        for headers, link, expected in (
+            ({"Origin": origin}, body["link"], origin),
+            ({}, body["link"], None),
+            ({"Origin": origin}, None, None),
+        ):
+            response = await self.client.post(path, json={**body, "link": link}, headers=headers)
+            self.assertEqual(response.status, 200, await response.text())
+            self.assertEqual((await response.json())["payload"].get("studioOrigin"), expected)
+        refused = await self.client.post(path, json=body, headers={"Origin": body["studioOrigin"]})
+        self.assertEqual(refused.status, 403)
+
     async def test_cross_origin_request_does_not_copy_external_files(self):
         response = await self.client.post(
             "/spool/api/prepare-workflow",

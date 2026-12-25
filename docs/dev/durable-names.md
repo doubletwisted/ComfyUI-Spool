@@ -16,6 +16,8 @@ against `spool.__version__`; protocol fixtures pin API and bridge versions.
 | Query parameters `bridge`, `project`, `view`, `spoolHandoff`, `spoolTemplates`, `spoolTemplateSession`, `spoolTemplateOrigin`, `spoolTemplateView` | `ui/editor.js`, `ui/bridge.js`, `web/spool.js` |
 | Template modes `embedded`, `prepare`; messages `spool-template-request`, `spool-template-state`, `spool-prepare-template`, `spool-template-preparation` | `ui/bridge.js` |
 | Browser bridge identity `spool-comfy-bridge` | `ui/bridge.js` (session storage) |
+| Linked-port messages `spool-link-port`, `spool-link-resume`, `spool-link-leave` | `ui/bridge.js` |
+| Linked Comfy tab `spool-linked-comfy-tab` | `ui/comfy-connection.js` (session storage) |
 | `project.spool`, `.spool/project.lock`, `app.sqlite3` | `spool/projects.py`, `spool/store.py` |
 | Additive snapshot table `spool_publication` | `spool/projects.py` |
 | Project `input/images`, `input/audio`, `input/video`, `output` (per-clip output folders), `.spool/previews`, `.spool/receipts` | `spool/projects.py` |

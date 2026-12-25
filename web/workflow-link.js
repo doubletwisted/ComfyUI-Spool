@@ -26,6 +26,7 @@ export function createWorkflowLinks(app, load, capture, storage) {
       existing = workflow(record);
     if (existing && record.sourceKey === link.sourceKey && record.link?.sidecarSha === link.sidecarSha) {
       record.link = link;
+      record.studioOrigin = data.studioOrigin;
       record.name = data.name;
       save();
       if (app.extensionManager.workflow.activeWorkflow !== existing) {
@@ -52,6 +53,7 @@ export function createWorkflowLinks(app, load, capture, storage) {
       path: app.extensionManager.workflow.activeWorkflow.path,
       sourceKey: link.sourceKey,
       link,
+      studioOrigin: data.studioOrigin,
       name: data.name,
     });
     save();
@@ -79,21 +81,35 @@ export function createWorkflowLinks(app, load, capture, storage) {
       record = links.get(identity(link)),
       current = workflow(record);
     if (!current) throw Error('Choose Edit in Comfy for this clip before applying changes.');
-    if (record.sourceKey !== link.sourceKey || record.link?.sidecarSha !== link.sidecarSha)
+    if (
+      record.link?.editorId !== link.editorId ||
+      record.sourceKey !== link.sourceKey ||
+      record.link?.sidecarSha !== link.sidecarSha
+    )
       throw Error('This clip changed in Spool. Choose Edit in Comfy again to open its current setup.');
     if (app.extensionManager.workflow.activeWorkflow !== current)
       throw Error(
         'A different Comfy workflow is active. Choose Edit in Comfy to focus this clip, then apply its changes.',
       );
     const result = await capture();
-    if (app.extensionManager.workflow.activeWorkflow !== current || links.get(identity(link)) !== record)
+    if (
+      app.extensionManager.workflow.activeWorkflow !== current ||
+      links.get(identity(link)) !== record ||
+      record.link?.editorId !== link.editorId
+    )
       throw Error('The linked workflow changed during capture. Try again.');
     result.provenance = { ...result.provenance, spoolLink: { ...link, workflowPath: current.path } };
     return result;
   }
   function applied({ previous, next }) {
     const record = links.get(identity(previous));
-    if (!record || record.sourceKey !== previous.sourceKey || !workflow(record)) return { linked: false };
+    if (
+      !record ||
+      record.link?.editorId !== previous.editorId ||
+      record.sourceKey !== previous.sourceKey ||
+      !workflow(record)
+    )
+      return { linked: false };
     record.sourceKey = next.sourceKey;
     record.link = next;
     save();
