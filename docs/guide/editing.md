@@ -170,12 +170,15 @@ The first video imported into an empty project sets the frame rate.
 
 Spool plays every decoded source frame once at the project frame rate. Five
 seconds of 25 fps footage (125 frames) plays in 4.17 seconds on a 30 fps timeline.
-Linked audio follows the speed change with its pitch preserved. Original files
-are never changed.
+Linked audio follows the speed change with its pitch preserved. If the soundtrack
+ends first, previews play the remaining frames in silence. If it runs longer,
+the preview ends with the video. Original files are never changed.
 
 Joined extension copies also retime their own audio and apply the measured
 frame alignment. Newly imported media reports its displayed orientation, including
 rotated videos and EXIF-oriented images; saved records are not re-described.
+If low-rate footage imported in an earlier version repeats the first frame,
+reimport the original to rebuild its shot ranges.
 
 ## Export
 
@@ -187,6 +190,9 @@ rotated videos and EXIF-oriented images; saved records are not re-described.
   the playhead. **Range** opens the export settings without rendering.
 - The Export dialog takes seconds or `HH:MM:SS:FF` and shows the exact duration.
   **Entire timeline** includes everything, **Selected clips** fits the selection.
+- Each FFmpeg step has a 180-second limit. If a step times out, try a shorter
+  range with **I** and **O**. The limit applies to processing time, so the
+  sequence itself can be longer than three minutes.
 
 Gaps export as black. Track mute and solo and clip gain and fades apply; the
 viewer's mute does not.

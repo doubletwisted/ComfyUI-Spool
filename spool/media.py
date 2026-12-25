@@ -22,7 +22,7 @@ from .workflow_inputs import sources
 from .ownership import file_lock, atomic_replace
 from .timing import rate, frames_filter, tempo_filter
 
-PLAYBACK_VERSION = "playback-2"
+PLAYBACK_VERSION = "playback-3"
 
 # Windows CreateProcess counts the quoted command in UTF-16 code units,
 # including its terminating NUL. Leave room below its 32767-unit limit.
@@ -225,6 +225,22 @@ def _video_display_size(stream):
     return width, height
 
 
+def _review_audio(fps, native, frames, source_duration):
+    """Conform the soundtrack to the full video's interpreted frame clock."""
+    speed = fps / native
+    tempo = tempo_filter(speed)
+    # Avoid an infinite apad relying on -shortest to stop it. Bound audio
+    # independently so a short soundtrack can never cut the video short.
+    if str(frames).isdigit() and int(frames) > 0:
+        duration = int(frames) / fps
+        return f"{tempo},apad=whole_dur={duration:.9f},atrim=duration={duration:.9f}"
+    # Some containers (e.g. Matroska) omit nb_frames. Use their duration as
+    # a padding estimate only. _review_probe trims excess against decoded frames.
+    if source_duration and math.isfinite(source_duration) and source_duration > 0:
+        return f"{tempo},apad=whole_dur={source_duration / speed:.9f}"
+    return tempo
+
+
 def _review_probe(path, fps, run=None):
     run = run or subprocess.run
     probe = _probe(path)
@@ -233,7 +249,7 @@ def _review_probe(path, fps, run=None):
         any(s["codec_type"] == "audio" for s in probe["streams"])
         and float(probe["format"]["duration"]) > duration + 0.03
     ):
-        # -shortest can leave buffered AAC packets beyond the final video frame.
+        # A duration estimate or buffered AAC packets can overshoot the video.
         pending = path.with_name(path.stem + "-" + uid() + ".mp4")
         try:
             run(
@@ -586,7 +602,7 @@ class Media:
             # Named from the source and the review settings, so re-describing the same
             # file reuses its proxy instead of leaving another copy behind.
             signature = json.dumps(
-                [str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns, 960, 540, fps, "interpret-frames-1"]
+                [str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns, 960, 540, fps, "interpret-frames-2"]
             )
             proxy = previews / (path.stem + "-" + hashlib.sha256(signature.encode()).hexdigest()[:24] + ".mp4")
             if not proxy.exists():
@@ -620,8 +636,7 @@ class Media:
                         "-c:a",
                         "aac",
                         "-af",
-                        tempo_filter(fps / rate(video.get("avg_frame_rate"), fps)) + ",apad",
-                        "-shortest",
+                        _review_audio(fps, rate(video.get("avg_frame_rate"), fps), video.get("nb_frames"), duration),
                         "-movflags",
                         "+faststart",
                     ],
@@ -1133,7 +1148,7 @@ class Media:
             "audio": bool(audio),
             "startFrame": first,
             "frames": end - start,
-            "policy": "source-frames-interpret-v1",
+            "policy": "source-frames-interpret-v2" if slot == "video" else "source-frames-interpret-v1",
         }
         key = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
         output = contained(self.host_roots["input"], "spool-baked/" + key + (".mp4" if slot == "video" else ".png"))
@@ -1340,7 +1355,16 @@ class Media:
                     ffmpeg = find_tool("ffmpeg")
                     if not ffmpeg:
                         raise ValueError("Install ffmpeg for video playback")
-                    native = rate(source["fps"] or _video_stream(_probe(source["path"]))["avg_frame_rate"], fps)
+                    native, frames = source["fps"], metadata.get("sourceFrameCount")
+                    duration = metadata.get("sourceDuration")
+                    # Preserve the fast path for records with a known rate.
+                    # A legacy record can play without a frame count.
+                    if not native:
+                        probe = _probe(source["path"])
+                        video = _video_stream(probe)
+                        native = video["avg_frame_rate"]
+                        frames = video.get("nb_frames")
+                        duration = float(probe["format"].get("duration", video.get("duration", 0)))
                     run(
                         [
                             ffmpeg,
@@ -1375,8 +1399,7 @@ class Media:
                             "-c:a",
                             "aac",
                             "-af",
-                            tempo_filter(fps / native) + ",apad",
-                            "-shortest",
+                            _review_audio(fps, rate(native, fps), frames, duration),
                             "-movflags",
                             "+faststart",
                             str(pending),

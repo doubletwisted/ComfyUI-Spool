@@ -12,7 +12,10 @@ def rate(value, fallback):
 
 def frames_filter(fps, start=0, end=None):
     trim = f"trim=start_frame={int(start)}" + (f":end_frame={int(end)}" if end is not None else "")
-    return trim + f",settb=AVTB,setpts=N/({fps}*TB)"
+    # setpts rewrites timestamps but can leave the original frame duration.
+    # Set the cadence *after* numbering the frames so FFmpeg's output -r
+    # cannot duplicate the first slow frame and displace the final one.
+    return trim + f",settb=AVTB,setpts=N/({fps}*TB),fps={fps}"
 
 
 def tempo_filter(speed):

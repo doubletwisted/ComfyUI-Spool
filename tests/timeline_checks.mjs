@@ -696,4 +696,22 @@ check(
     assert.equal(bStart, 48);
   },
 );
+check('Timecode counts whole frames at fractional rates and reads back the same frame', () => {
+  for (const [frames, fps, expected] of [
+    [30, 24, '00:00:01:06'],
+    [30, 29.97, '00:00:01:00'],
+    [29, 30000 / 1001, '00:00:00:29'],
+    [24, 24000 / 1001, '00:00:01:00'],
+    [107892, 29.97, '00:59:56:12'],
+    [90, 12.5, '00:00:06:12'],
+    [3, 0.4, '00:00:03:00'],
+  ])
+    assert.equal(T.timecode(frames, fps), expected);
+  for (const fps of [12, 12.5, 24000 / 1001, 23.976, 25, 29.97, 30000 / 1001, 59.94, 60])
+    for (let frames = 0; frames < 20000; frames += 7)
+      assert.equal(T.timecodeFrames(T.timecode(frames, fps), fps), frames);
+  assert.equal(T.timecodeFrames(' 2.5 ', 29.97), 75, 'plain numbers are seconds');
+  for (const wrong of ['', '1:00', '00:00:00:30', '00:60:00:00', '00:00:61:00', '00:00:01:0.03', '-1'])
+    assert.throws(() => T.timecodeFrames(wrong, 29.97), /Enter seconds or HH:MM:SS:FF/);
+});
 console.log(JSON.stringify({ passed: checks.length, checks }, null, 2));
