@@ -512,17 +512,7 @@ async function startEditor(isFailed) {
   function seconds(frames) {
     return (frames / fps).toFixed(2) + 's';
   }
-  function tc(frames) {
-    frames = Math.max(0, Math.floor(frames));
-    return [
-      Math.floor(frames / (fps * 3600)),
-      Math.floor(frames / (fps * 60)) % 60,
-      Math.floor(frames / fps) % 60,
-      frames % fps,
-    ]
-      .map(n => String(n).padStart(2, '0'))
-      .join(':');
-  }
+  const tc = frames => T.timecode(frames, fps);
   function saveHistory() {
     try {
       const project = editingSignature(projectData());

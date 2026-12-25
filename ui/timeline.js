@@ -369,6 +369,25 @@ export function audioNeighbor(doc, c, edge) {
   );
 }
 const pictureEnd = doc => Math.max(0, ...layout(doc).map(r => r.end));
+// Timecode counts whole frames, so 29.97 fps counts 30 to a second (non-drop), as the
+// ruler and the timeline export do.
+const timecodeBase = fps => Math.max(1, Math.round(fps));
+export function timecode(frames, fps) {
+  const base = timecodeBase(fps),
+    count = Math.max(0, Math.floor(frames)),
+    seconds = Math.floor(count / base);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60, count % base]
+    .map(n => String(n).padStart(2, '0'))
+    .join(':');
+}
+export function timecodeFrames(value, fps) {
+  const text = value.trim(),
+    base = timecodeBase(fps);
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Math.round(Number(text) * fps);
+  const [, hours, minutes, seconds, frames] = (text.match(/^(\d+):(\d{2}):(\d{2}):(\d{2,})$/) || []).map(Number);
+  if (!(minutes < 60 && seconds < 60 && frames < base)) throw Error('Enter seconds or HH:MM:SS:FF.');
+  return ((hours * 60 + minutes) * 60 + seconds) * base + frames;
+}
 export function exportRange(doc) {
   const limit = total(doc),
     end = clamp(

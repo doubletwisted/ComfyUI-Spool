@@ -26,6 +26,8 @@ All notable changes to Spool are recorded here. Versions follow
   failure. Saved sheets and explicitly exported frames remain available.
 - Slow footage keeps its first and last frames when played on a faster timeline,
   baked for generation or exported to MP4.
+- Timecode counts whole frames in projects at 23.976, 29.97 and 59.94 fps. The
+  Export dialog no longer rejects its own end time there.
 - FFmpeg errors retain Unicode filenames on Windows instead of failing while
   decoding diagnostics during audio preparation, export or cut detection.
 - Cancellation preflight reads avoid writer locks and checkpoint rewrites;

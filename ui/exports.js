@@ -114,13 +114,6 @@ export function createExports({
     writeExportRangeDrag(null);
     renderExportRange();
   }
-  function exportFrameValue(value) {
-    if (/^\d+(?:\.\d+)?$/.test(value.trim())) return Math.round(Number(value) * getFps());
-    const m = value.trim().match(/^(\d+):(\d{2}):(\d{2}):(\d{2})$/);
-    if (!m || Number(m[2]) >= 60 || Number(m[3]) >= 60 || Number(m[4]) >= getFps())
-      throw Error('Enter seconds or HH:MM:SS:FF.');
-    return Math.round((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * getFps() + Number(m[4]));
-  }
   async function exportVideo() {
     if (getState().clips.some(c => take(c).placeholder)) {
       toast('Remove empty workflow clips before exporting; they have no generated take.');
@@ -161,8 +154,8 @@ export function createExports({
     };
     const applyRangeFields = () => {
       try {
-        const start = exportFrameValue($('exportStart').value),
-          end = exportFrameValue($('exportEnd').value);
+        const start = T.timecodeFrames($('exportStart').value, getFps()),
+          end = T.timecodeFrames($('exportEnd').value, getFps());
         if (start < 0 || end <= start || end > total()) throw Error('Start must be before end, within the timeline.');
         const current = T.exportRange(getState());
         if (getState().exportRange || current.start !== start || current.end !== end) setExportRange({ start, end });
