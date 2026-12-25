@@ -13,6 +13,8 @@ All notable changes to Spool are recorded here. Versions follow
 
 ### Fixes
 
+- An MP4 export timeout tells you which time limit was reached and suggests
+  exporting a shorter range. The API returns `503 unavailable`.
 - A queue request refused after its inputs were frozen (the project changed, the
   job budget filled, or a retry of the same operation was accepted first) removes
   its frozen input copies, as does one whose freezing fails partway. Copies used by
@@ -35,6 +37,8 @@ All notable changes to Spool are recorded here. Versions follow
 - Footage with many cuts imports without Windows command or FFmpeg expression
   limits, while keeping exact shot frames and short keyframe intervals for seeking.
   The existing FFmpeg/ffprobe 5.1 minimum is documented.
+- Import and playback previews now pad short soundtracks only to the video's
+  project duration when changing frame rates.
 - Save and capture validate clip, take and workflow containers before staging
   input files, returning request errors for invalid types. Demo save and take
   validation replies include matching error codes.

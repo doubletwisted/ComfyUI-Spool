@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import subprocess
 import time
 from pathlib import Path
 from urllib.parse import unquote
@@ -10,7 +11,7 @@ from urllib.parse import unquote
 from aiohttp import web
 from aiohttp.helpers import content_disposition_header
 
-from .errors import NotFound, SpoolError, Forbidden, RevisionConflict, StudioOutdated
+from .errors import NotFound, SpoolError, Forbidden, RevisionConflict, StudioOutdated, Unavailable
 from .protocol import API_VERSION
 from .store import validate_capture
 from .editor import editor_html
@@ -1031,7 +1032,14 @@ def register(server, store, media, executor=None):
             metadata = ledger.media_records(await asyncio.to_thread(store.projected, data["projectId"]))
             if any(Path(m.get("originalFile", "")).is_absolute() for m in metadata):
                 local_control(request, "Export original footage from the computer running Spool")
-        return web.json_response(await asyncio.to_thread(media.export, data, metadata))
+        try:
+            result = await asyncio.to_thread(media.export, data, metadata)
+        except subprocess.TimeoutExpired as error:
+            # The command and its diagnostics can include private source paths.
+            raise Unavailable(
+                f"An MP4 export step timed out after {error.timeout} seconds. Try exporting a shorter range."
+            ) from error
+        return web.json_response(result)
 
     @routes.post("/spool/api/export/otio")
     @endpoint

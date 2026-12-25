@@ -332,7 +332,10 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(pixel[3], 128)
             self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(pixel[:3], (20, 90, 170))))
         old = result["file"]
+        stamp = source.stat()
         Image.new("RGBA", (8, 4), (255, 0, 0, 255)).save(source)
+        # Both PNGs can be 78 bytes and the writes can share one filesystem tick.
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
         self.assertNotEqual(self.media.preview(metadata, 16, 16, 24)["file"], old)
 
     def samples(self, path):
@@ -340,6 +343,7 @@ class MediaTests(unittest.TestCase):
             [FFMPEG, "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "f32le", "-ac", "1", "-ar", "48000", "-"],
             capture_output=True,
             check=True,
+            timeout=30,
         )
         samples = array.array("f")
         samples.frombytes(result.stdout)
@@ -671,6 +675,11 @@ class MediaTests(unittest.TestCase):
         )
         metadata = self.media.describe(source, fps=30)
         self.assertEqual((metadata["frames"], metadata["duration"]), (25, 25 / 30))
+        # Matroska commonly omits nb_frames. Audio still follows the interpreted
+        # video clock when only an estimated source duration is available.
+        proxy = _probe(self.media.resolve(metadata["file"]))
+        sound = next(s for s in proxy["streams"] if s["codec_type"] == "audio")
+        self.assertAlmostEqual(float(sound["duration"]), 25 / 30, delta=0.03)
 
         def pixels(path):
             value = subprocess.run(
@@ -810,6 +819,62 @@ class MediaTests(unittest.TestCase):
         self.assertAlmostEqual(metadata["duration"], 25 / 30)
         baked = self.media.bake_shot(metadata, 0, 25, 30, "video")
         self.assertEqual(int(_probe(self.root / baked["file"])["streams"][0]["nb_frames"]), 25)
+
+    def test_review_and_playback_bound_retimed_audio_to_the_full_source(self):
+        run = subprocess.run
+
+        def bounded(command, **kwargs):
+            if "-af" in command:
+                # An endless apad relying on -shortest can keep encoding silence
+                # after video EOF. Fail before starting such a command on CI.
+                self.assertIn("apad=whole_dur=", command[command.index("-af") + 1])
+                self.assertNotIn("-shortest", command)
+            kwargs["timeout"] = 20
+            return run(command, **kwargs)
+
+        for frames in (100, 30):
+            with self.subTest(frames=frames):
+                source = self.root / f"soundtrack-{frames}.mp4"
+                run(
+                    [
+                        FFMPEG,
+                        "-v",
+                        "error",
+                        "-y",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        f"color=c=red:s=64x36:r=30,trim=end_frame={frames}",
+                        "-i",
+                        str(self.tone),
+                        "-c:v",
+                        "libx264",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        str(source),
+                    ],
+                    check=True,
+                    timeout=20,
+                )
+                with patch("spool.media.subprocess.run", side_effect=bounded):
+                    metadata = self.media.describe(source, fps=24)
+                    # A split shot still plays from a proxy of the whole original.
+                    shot = {**metadata, "sourceRange": {"start": 10, "frames": 5}, "frames": 5}
+                    preview = self.media.preview(shot, 128, 72, 24)
+                for item in (metadata, preview):
+                    path = self.media.resolve(item["file"])
+                    streams = _probe(path)["streams"]
+                    self.assertEqual(int(streams[0]["nb_frames"]), frames)
+                    audio = next(s for s in streams if s["codec_type"] == "audio")
+                    self.assertAlmostEqual(float(audio["duration"]), frames / 24, delta=0.03)
+                    samples = self.samples(path)
+                    # Two seconds of tone at 30 fps stretch to 2.5 seconds at 24.
+                    start = 2.2 if frames == 100 else 1.0
+                    self.assertGreater(max(samples[round(start * 48000) : round((start + 0.1) * 48000)]), 0.1)
+                    if frames == 100:
+                        self.assertLess(max(map(abs, samples[3 * 48000 : 4 * 48000])), 0.001)
 
     def test_footage_import_splits_exact_shots_at_the_source_rate(self):
         source = self.root / "cuts.mp4"
