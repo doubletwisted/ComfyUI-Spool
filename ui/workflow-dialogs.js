@@ -40,7 +40,6 @@ export function createWorkflowDialogs({
   nativeRecipes,
   linkedSidecarHashes,
   getBridgeClient,
-  getBridgeReady,
   openComfyTab,
   host,
   exactInt,
@@ -107,15 +106,7 @@ export function createWorkflowDialogs({
     };
   }
   async function openNativeWorkflow() {
-    const tab = getBridgeReady() !== true ? openComfyTab() : null;
-    try {
-      if (tab) {
-        tab.document.title = 'Opening Comfy workflow';
-        tab.document.body.textContent = 'Spool is connecting to Comfy...';
-      }
-    } catch {
-      // The linked Comfy tab is already open and belongs to another origin.
-    }
+    const tab = openComfyTab();
     try {
       await projectEdit.prepareNavigation();
       if (!selected()) throw Error('Select a clip first.');

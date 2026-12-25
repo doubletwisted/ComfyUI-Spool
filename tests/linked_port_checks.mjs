@@ -64,6 +64,7 @@ function openTab(address, name) {
   const tab = {
     name: name === '_blank' ? '' : name,
     location: { href: address || 'about:blank' },
+    document: { title: '', body: { textContent: '' } },
     closed: false,
     close: () => (tab.closed = true),
     postMessage(data, origin, ports) {
@@ -111,7 +112,9 @@ globalThis.window = {
   history: { replaceState: (state, unused, url) => assert.equal(url.search, '') },
 };
 
-let server, pending;
+let server,
+  pending,
+  bridge = 'comfy';
 const handoffs = [];
 // The Comfy page: it opens the handoff's workflow, then offers a private port.
 function receive(id, origin) {
@@ -142,7 +145,7 @@ function loadStudio(editorId) {
       assert.equal(path, 'handoffs/handoff');
       // A new tab reads the handoff from its address, an open one from the message.
       if (!server) receive('handoff', studioOrigin);
-      return { state: 'complete', result: { opened: true, linkToken: server.token, bridgeId: 'comfy' } };
+      return { state: 'complete', result: { opened: true, linkToken: server.token, bridgeId: bridge } };
     },
     projectKey: link.projectId,
     getState: () => ({ clips: [{ id: 'one' }, { id: 'two' }] }),
@@ -157,6 +160,7 @@ function loadStudio(editorId) {
     writeBridge: value => (channel = value),
     getBridgeClient: () => client,
     writeBridgeClient: value => (client = value),
+    getBridgeReady: () => ready,
     writeBridgeReady: value => (ready = value),
     getStopWorkflowApply: () => stop,
     writeStopWorkflowApply: value => (stop = value),
@@ -171,7 +175,7 @@ function loadStudio(editorId) {
   return {
     link: own,
     received,
-    edit: (value = own) => studio.host(ACTIONS.open, { link: value }, ready === true ? null : studio.openComfyTab()),
+    edit: (value = own) => studio.host(ACTIONS.open, { link: value }, studio.openComfyTab()),
     withBridge: studio.withBridge,
     call: (...args) => client.call(...args),
     ready: () => ready,
@@ -193,6 +197,8 @@ try {
   assert.equal(tabs.length, 1);
   assert.equal(tabs[0].location.href, comfyOrigin + '/?spoolHandoff=handoff');
   assert.ok(tabs[0].name, 'the linked tab can be found again');
+  assert.match(tabs[0].document.body.textContent, /connecting to Comfy/);
+  tabs[0].document.body.textContent = 'a graph';
   assert.equal(first.withBridge('/spool/'), '/spool/');
   assert.deepEqual(await server.apply(link), { applied: true });
   assert.deepEqual(first.received, ['one']);
@@ -247,29 +253,49 @@ try {
   await server.apply(reloaded.link);
   assert.deepEqual(reloaded.received, ['one', 'one']);
 
-  // A tab that never answers is left alone, then forgotten so the next click opens a new one.
+  // A tab that does not answer may still be loading its unsaved graph, so it stays linked.
   server.close();
   answering = false;
   const wait = globalThis.setTimeout;
   globalThis.setTimeout = (f, ms, ...args) => wait(f, ms / 100, ...args);
   await assert.rejects(reloaded.edit(), /did not reply/);
   globalThis.setTimeout = wait;
-  assert.equal(tabs[0].closed, false);
   answering = true;
   await reloaded.edit();
+  assert.equal(tabs.length, 1);
+  assert.equal(tabs[0].closed, false);
+  assert.equal(tabs[0].document.body.textContent, 'a graph', 'an open tab is never written to');
+  await server.apply(reloaded.link);
+
+  // Closing the tab is how the user asks for a new one.
+  server.close();
+  tabs[0].close();
+  await reloaded.edit();
   assert.equal(tabs.length, 2);
+  await server.apply(reloaded.link);
+
+  // Pairing fails after the graph opened. The tab is known, and Comfy learns the port is dead.
+  server.close();
+  tabs[1].close();
+  bridge = 'stale';
+  await assert.rejects(reloaded.edit(), /tab changed/);
+  await closed();
+  assert.throws(() => server.apply(reloaded.link), /reconnect/);
+  bridge = 'comfy';
+  await reloaded.edit();
+  assert.equal(tabs.length, 3, 'the tab from the failed pairing is reused');
   await server.apply(reloaded.link);
   reloaded.reload();
 } finally {
   stopResuming();
   server?.close();
 }
-const direct = { ...tabs[1], closed: true };
+const direct = { ...tabs[0], closed: true };
 assert.equal(await resumeLinkedTab(direct, comfyOrigin, 'handoff'), false, 'a closed tab cannot resume');
 const changed = offerLinkedPort(host, payload, actions);
 try {
   await assert.rejects(
-    connectLinkedPort(tabs[1], comfyOrigin, { linkToken: changed.token, bridgeId: 'stale' }),
+    connectLinkedPort(tabs[2], comfyOrigin, { linkToken: changed.token, bridgeId: 'stale' }),
     /tab changed/,
   );
 } finally {

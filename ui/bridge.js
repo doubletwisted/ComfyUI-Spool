@@ -162,14 +162,14 @@ export async function connectLinkedPort(tab, origin, { linkToken, bridgeId }) {
   if (!localOrigin(origin) || !linkToken || !bridgeId || tab.closed)
     throw Error('Choose Edit in Comfy again to reconnect this workflow.');
   const { port1, port2 } = new MessageChannel(),
-    client = createClient(port1);
+    client = createClient(port1),
+    leave = () => port1.postMessage({ type: LEAVE });
   try {
     port1.start();
     tab.postMessage({ type: PAIR, token: linkToken }, origin, [port2]);
     const live = await client.call(ACTIONS.ping, {}, { timeoutMs: 5000 });
     if (!live?.connected || !live.workflowLinks || live.bridgeId !== bridgeId)
       throw Error('The Comfy tab changed. Choose Edit in Comfy again.');
-    const leave = () => port1.postMessage({ type: LEAVE });
     window.addEventListener('pagehide', leave);
     const close = () => {
       window.removeEventListener('pagehide', leave);
@@ -178,8 +178,8 @@ export async function connectLinkedPort(tab, origin, { linkToken, bridgeId }) {
     };
     return { channel: port1, client: { call: client.call, close }, origin };
   } catch (error) {
+    leave();
     client.close();
-    port2.close();
     throw error;
   }
 }

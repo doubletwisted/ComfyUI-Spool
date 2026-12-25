@@ -37,8 +37,7 @@ export function createComfyConnection({
   writeComfyConnection,
   updateClipInputs,
 }) {
-  let linkedOrigin = null,
-    linkedTab = null;
+  let linkedOrigin = null;
   // ComfyUI refuses a tab opened from another site, and localhost and 127.0.0.1
   // are different sites, so Comfy opens under the host name this page uses.
   function comfyOrigin() {
@@ -46,11 +45,18 @@ export function createComfyConnection({
     if ([url, location].every(({ hostname }) => LOOPBACK_NAMES.includes(hostname))) url.hostname = location.hostname;
     return url.origin;
   }
-  // Call this in the click, while the browser allows a new tab. After this page
-  // reloads, the saved name finds the linked tab and the empty address keeps its graph.
+  // Call this in the click, while the browser allows a new tab. The saved name finds the
+  // tab linked across ports, also after this page reloads, and the empty address keeps its graph.
   function openComfyTab() {
-    const saved = JSON.parse(sessionStorage.getItem(LINKED_TAB) || 'null');
-    return window.open('', saved?.origin === comfyOrigin() ? saved.name : '_blank');
+    const saved = JSON.parse(sessionStorage.getItem(LINKED_TAB) || 'null'),
+      linked = saved?.origin === comfyOrigin();
+    if (!linked && getBridgeReady() === true) return null;
+    const tab = window.open('', linked ? saved.name : '_blank');
+    if (tab && isBlank(tab)) {
+      tab.document.title = 'Opening Comfy workflow';
+      tab.document.body.textContent = 'Spool is connecting to Comfy...';
+    }
+    return tab;
   }
   function listenForWorkflowApply() {
     getStopWorkflowApply()?.();
@@ -141,20 +147,19 @@ export function createComfyConnection({
       ...values,
     });
     const origin = comfyOrigin(),
-      linking = origin !== location.origin && action === B.ACTIONS.open && !!values.link,
-      open = linking && [preparedTab, linkedTab].find(tab => tab && !tab.closed && !isBlank(tab));
-    let tab = open,
+      linking = origin !== location.origin && action === B.ACTIONS.open && !!values.link;
+    let tab = preparedTab,
       name = null;
-    if (open) {
-      if (!(await B.resumeLinkedTab(open, origin, handoff.id))) {
-        linkedTab = null;
-        sessionStorage.removeItem(LINKED_TAB);
-        throw Error('The linked Comfy tab did not reply. Choose Edit in Comfy again to open a new one.');
-      }
+    if (linking && tab && !isBlank(tab)) {
+      // The tab may hold unsaved changes, so only the user can give it up.
+      if (!(await B.resumeLinkedTab(tab, origin, handoff.id)))
+        throw Error(
+          'The linked Comfy tab did not reply. Try again when it has loaded, or close that tab to open a new one.',
+        );
     } else {
       const address = origin + '/?' + B.HANDOFF_PARAM + '=' + encodeURIComponent(handoff.id);
       name = 'spool-comfy-' + crypto.randomUUID();
-      tab = preparedTab || window.open(address, name);
+      tab ||= window.open(address, name);
       if (!tab) throw Error('Allow this site to open the Comfy graph tab, then retry.');
       if (preparedTab) {
         tab.name = name;
@@ -173,9 +178,8 @@ export function createComfyConnection({
             throw Error(
               'This Comfy tab could not connect. Update both pages or open Spool from the paired Comfy host.',
             );
-          reconnectBridge(null, await B.connectLinkedPort(tab, origin, current.result));
-          linkedTab = tab;
           if (name) sessionStorage.setItem(LINKED_TAB, JSON.stringify({ origin, name }));
+          reconnectBridge(null, await B.connectLinkedPort(tab, origin, current.result));
         }
         return current.result;
       }

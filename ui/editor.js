@@ -3736,7 +3736,6 @@ async function startEditor(isFailed) {
     nativeRecipes,
     linkedSidecarHashes,
     getBridgeClient: () => bridgeClient,
-    getBridgeReady: () => bridgeReady,
     openComfyTab: comfyConnectionOwner.openComfyTab,
     host,
     exactInt,
