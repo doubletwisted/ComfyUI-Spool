@@ -41,6 +41,7 @@ export function createWorkflowDialogs({
   linkedSidecarHashes,
   getBridgeClient,
   getBridgeReady,
+  openComfyTab,
   host,
   exactInt,
   isInt,
@@ -106,10 +107,14 @@ export function createWorkflowDialogs({
     };
   }
   async function openNativeWorkflow() {
-    const tab = getBridgeReady() !== true ? window.open('about:blank', '_blank') : null;
-    if (tab) {
-      tab.document.title = 'Opening Comfy workflow';
-      tab.document.body.textContent = 'Spool is connecting to Comfy...';
+    const tab = getBridgeReady() !== true ? openComfyTab() : null;
+    try {
+      if (tab) {
+        tab.document.title = 'Opening Comfy workflow';
+        tab.document.body.textContent = 'Spool is connecting to Comfy...';
+      }
+    } catch {
+      // The linked Comfy tab is already open and belongs to another origin.
     }
     try {
       await projectEdit.prepareNavigation();

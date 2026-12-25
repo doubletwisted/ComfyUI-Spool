@@ -54,6 +54,8 @@ export function hostBridgeId(storage, { reload = false, embedded = false } = {})
 export const openChannel = id => new BroadcastChannel(CHANNEL_PREFIX + id);
 
 const PAIR = 'spool-link-port';
+const RESUME = 'spool-link-resume';
+const LEAVE = 'spool-link-leave';
 function localOrigin(origin) {
   try {
     const url = new URL(origin);
@@ -114,7 +116,7 @@ export function offerLinkedPort(host, payload, actions) {
       [ACTIONS.ping]: actions[ACTIONS.ping],
       async [ACTIONS.open](data) {
         if (!matches(data.link) || !data.link.clipId) throw Error('Open a linked workflow from this project.');
-        const result = await actions[ACTIONS.open](data);
+        const result = await actions[ACTIONS.open]({ ...data, studioOrigin });
         clips.add(data.link.clipId);
         return result;
       },
@@ -128,6 +130,13 @@ export function offerLinkedPort(host, payload, actions) {
         if (data.previous.clipId !== data.next.clipId) throw Error('The linked clip changed.');
         return actions[LINK_APPLIED](data);
       },
+    });
+    // The studio reloaded or closed. Apply then fails at once instead of waiting for a reply.
+    port.addEventListener('message', ({ data }) => {
+      if (data?.type !== LEAVE) return;
+      stop();
+      client?.close();
+      client = null;
     });
     port.start();
   }
@@ -160,12 +169,61 @@ export async function connectLinkedPort(tab, origin, { linkToken, bridgeId }) {
     const live = await client.call(ACTIONS.ping, {}, { timeoutMs: 5000 });
     if (!live?.connected || !live.workflowLinks || live.bridgeId !== bridgeId)
       throw Error('The Comfy tab changed. Choose Edit in Comfy again.');
-    return { channel: port1, client, origin };
+    const leave = () => port1.postMessage({ type: LEAVE });
+    window.addEventListener('pagehide', leave);
+    const close = () => {
+      window.removeEventListener('pagehide', leave);
+      leave();
+      client.close();
+    };
+    return { channel: port1, client: { call: client.call, close }, origin };
   } catch (error) {
     client.close();
     port2.close();
     throw error;
   }
+}
+
+// A reload closes the port but not the other tab. The studio then sends its next
+// handoff to the Comfy tab it linked before, which still holds the unsaved graph.
+// The message only names a handoff: the caller checks which studio created it.
+export function acceptResumedLinks(host, receive) {
+  let latest = null;
+  const listen = event => {
+    const id = event.data?.handoffId;
+    if (
+      !host.opener ||
+      event.source !== host.opener ||
+      event.data?.type !== RESUME ||
+      typeof id !== 'string' ||
+      event.ports?.length !== 1 ||
+      !localOrigin(event.origin)
+    )
+      return;
+    event.ports[0].postMessage(id);
+    // The studio repeats its message until this tab, which may be loading, replies.
+    if (id === latest) return;
+    latest = id;
+    receive(id, event.origin);
+  };
+  host.addEventListener('message', listen);
+  return () => host.removeEventListener('message', listen);
+}
+
+export async function resumeLinkedTab(tab, origin, handoffId) {
+  for (let attempt = 0; attempt < 40 && !tab.closed; attempt++) {
+    const { port1, port2 } = new MessageChannel();
+    const replied = new Promise(resolve => {
+      port1.addEventListener('message', ({ data }) => resolve(data === handoffId));
+      setTimeout(resolve, 500, false);
+    });
+    port1.start();
+    tab.postMessage({ type: RESUME, handoffId }, origin, [port2]);
+    const accepted = await replied;
+    port1.close();
+    if (accepted) return true;
+  }
+  return false;
 }
 
 export function createClient(channel, { timeoutMs = 10000 } = {}) {

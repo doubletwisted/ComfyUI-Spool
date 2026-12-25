@@ -7,6 +7,7 @@ import {
   LINK_APPLIED,
   LINK_APPLY,
   TEMPLATE_PARAMS,
+  acceptResumedLinks,
   createClient,
   WORKFLOW_TAB_TYPE,
   openChannel,
@@ -169,6 +170,8 @@ function createWorkflowToolbar() {
     refresh();
     try {
       if (linkedPort?.owns(record.link)) await linkedPort.apply(record.link);
+      else if (record.studioOrigin && record.studioOrigin !== location.origin)
+        throw Error('Choose Edit in Comfy in Spool to reconnect this clip.');
       else await client.call(LINK_APPLY, { link: record.link });
       status.textContent = 'Applied';
     } catch (error) {
@@ -189,8 +192,9 @@ function createWorkflowToolbar() {
   };
 }
 
-async function receiveHandoff() {
-  const id = new URLSearchParams(location.search).get(HANDOFF_PARAM);
+// A new tab reads its handoff from the address. An open tab gets the next one by message
+// from a studio on another port, and only opens a linked workflow that studio asked for.
+async function receiveHandoff(id = new URLSearchParams(location.search).get(HANDOFF_PARAM), sender = null) {
   if (!id) return;
   const call = async (path, data) => {
     const r = await fetch('/spool/api/handoffs/' + encodeURIComponent(id) + path, {
@@ -204,6 +208,8 @@ async function receiveHandoff() {
   };
   const handoff = await call('');
   if (handoff.state !== 'pending') return;
+  const { action, link, studioOrigin } = handoff.payload;
+  if (sender && (action !== 'open' || !link || studioOrigin !== sender)) return;
   let result;
   try {
     const readyBy = Date.now() + 120000;
@@ -244,7 +250,10 @@ async function receiveHandoff() {
   } catch (error) {
     result = { error: error.message };
   }
-  if (result?.opened) linkedPort = offerLinkedPort(window, handoff.payload, graphActions);
+  if (result?.opened) {
+    linkedPort?.close();
+    linkedPort = offerLinkedPort(window, handoff.payload, graphActions);
+  }
   try {
     await call('/complete', { ...result, bridgeId, workflowLinks: true, linkToken: linkedPort?.token });
   } catch (error) {
@@ -283,7 +292,10 @@ app.registerExtension({
       app.menu.actionsGroup.append(studioButton);
       stopWorkflowToolbar = createWorkflowToolbar();
     }
-    receiveHandoff().catch(error => console.error('Spool graph handoff:', error));
+    const receive = (...handoff) =>
+      receiveHandoff(...handoff).catch(error => console.error('Spool graph handoff:', error));
+    receive();
+    const stopResuming = acceptResumedLinks(window, receive);
     window.addEventListener(
       'pagehide',
       () => {
@@ -291,6 +303,7 @@ app.registerExtension({
         templatePreparation?.dispose();
         studioButton?.remove();
         stopWorkflowToolbar?.();
+        stopResuming();
         linkedPort?.close();
         document.removeEventListener('dragstart', onWorkflowDragStart, true);
         workflowDrags.clear();

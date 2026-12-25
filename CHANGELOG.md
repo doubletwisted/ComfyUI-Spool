@@ -7,8 +7,9 @@ All notable changes to Spool are recorded here. Versions follow
 
 ### Added
 
-- **Edit in Comfy** and **Apply to clip** work across different local ports.
-  Reloading either tab requires a new **Edit in Comfy**.
+- **Edit in Comfy** and **Apply to clip** work when Spool and ComfyUI run on
+  different local ports. After reloading either page, **Edit in Comfy** returns
+  to the same ComfyUI tab with its unsaved changes.
 
 ### Tests
 

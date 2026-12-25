@@ -5,7 +5,7 @@ import { HANDOFF_PARAM, offerLinkedPort } from '../ui/bridge.js';
 
 const source = fs.readFileSync('web/spool.js', 'utf8');
 const fragment = source.slice(
-  source.indexOf('async function receiveHandoff()'),
+  source.indexOf('async function receiveHandoff('),
   source.indexOf('app.registerExtension('),
 );
 function fixture(replaced = false, failCompletion = false) {
@@ -113,16 +113,55 @@ for (const fail of [false, true]) {
     linked.close();
   }
 }
+// A resumed handoff arrives by message, so it may only open a linked workflow for its sender.
+const studioOrigin = 'http://localhost:8288',
+  resumed = (change = {}, origin = studioOrigin) => {
+    const tab = fixture();
+    tab.app.extensionManager.spinner = false;
+    Object.assign(tab.payload, {
+      action: 'open',
+      projectId: 'project',
+      clipId: 'clip',
+      studioOrigin,
+      link: { projectId: 'project', clipId: 'clip', editorId: 'studio' },
+      ...change,
+    });
+    return { tab, done: tab.run('resumed-id', origin) };
+  };
+for (const [change, origin] of [
+  [{}, 'http://localhost:9999'],
+  [{ studioOrigin: undefined }, 'null'],
+  [{ action: 'capture' }],
+  [{ action: 'prepare' }],
+  [{ link: null }],
+]) {
+  const { tab, done } = resumed(change, origin);
+  await done;
+  assert.deepEqual([tab.opened.length, tab.written.length, tab.captured(), tab.listeners.size], [0, 0, 0, 0]);
+}
+const again = resumed();
+try {
+  await again.done;
+  const [first] = again.tab.written;
+  assert.ok(first.linkToken);
+  await again.tab.run('resumed-id', studioOrigin);
+  assert.notEqual(again.tab.written[1].linkToken, first.linkToken);
+  assert.equal(again.tab.listeners.size, 1, 'a new handoff replaces the previous port');
+} finally {
+  again.tab.close();
+}
 console.log(
   JSON.stringify(
     {
-      passed: 5,
+      passed: 7,
       checks: [
         'Handoff waits for frontend workspace restoration',
         'Preparation marker does not change the authored or captured workflow',
         'A replaced graph cannot be accepted as the requested recipe',
         'A linked open offers a private port only after the workflow opens',
         'A failed handoff completion removes the port listener',
+        'A resumed handoff only opens a linked workflow for the studio that sent it',
+        'A resumed link replaces the previous port and token',
       ],
     },
     null,

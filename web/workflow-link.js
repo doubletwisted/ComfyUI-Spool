@@ -26,6 +26,7 @@ export function createWorkflowLinks(app, load, capture, storage) {
       existing = workflow(record);
     if (existing && record.sourceKey === link.sourceKey && record.link?.sidecarSha === link.sidecarSha) {
       record.link = link;
+      record.studioOrigin = data.studioOrigin;
       record.name = data.name;
       save();
       if (app.extensionManager.workflow.activeWorkflow !== existing) {
@@ -52,6 +53,7 @@ export function createWorkflowLinks(app, load, capture, storage) {
       path: app.extensionManager.workflow.activeWorkflow.path,
       sourceKey: link.sourceKey,
       link,
+      studioOrigin: data.studioOrigin,
       name: data.name,
     });
     save();

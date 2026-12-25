@@ -284,7 +284,17 @@ single-use token in the handoff reply. It accepts a MessagePort from its opener
 only with that origin and token. The studio checks the Comfy tab's bridge ID and
 protocol version before using the port. It carries linked opens, captures and
 Apply in both directions for this project and editor. Unlinked capture and drops
-never use it. A reload needs a new handoff.
+never use it.
+
+A reload on either side ends the port, and the next Edit in Comfy makes a new
+handoff. The studio keeps the Comfy tab's random window name in session storage,
+so it can find that tab again and post it the handoff ID instead of opening
+another one. Comfy accepts the ID only from its opener, and only for a linked open
+whose recorded origin is the sender's; pairing then runs again with a new token.
+The studio announces its own unload on the port, because Chrome does not report a
+closed MessagePort. ComfyUI refuses tabs opened from another site, and `localhost`
+and `127.0.0.1` are different sites, so the studio opens Comfy under its own host
+name.
 
 ## Contracts shared across languages
 
